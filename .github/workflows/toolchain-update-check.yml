@@ -1,0 +1,173 @@
+---
+name: Toolchain Update Check
+
+# Dependabot has no mise ecosystem, so mise.toml and mise itself are raised by
+# Renovate alone. Where the Renovate GitHub App is not active, this keeps one
+# issue open per batch of toolchain updates. It closes a batch once its targets
+# are reached, then opens a new issue for any further updates.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "mise.toml"
+      - "mise.devcontainer.toml"
+      - ".github/workflows/*.yml"
+      - ".github/workflows/*.yaml"
+      - ".devcontainer/devcontainer.json"
+      - ".github/renovate.json"
+      - "script/.lib/toolchain_notice.py"
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  detect-renovate:
+    name: Detect an active Renovate
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      issues: read # look for Renovate's dependency dashboard and pull requests
+      pull-requests: read # the issues endpoint lists pull requests too
+    outputs:
+      active: ${{ steps.detect.outputs.active }}
+    steps:
+      - name: Look for recent Renovate activity
+        id: detect
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Renovate rewrites its dependency dashboard on every run, so an
+          # installed App leaves an issue or pull request updated recently.
+          since=$(date -u -d '45 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          query="creator=renovate%5Bbot%5D&state=all&since=${since}&per_page=1"
+          count=$(gh api "repos/${GITHUB_REPOSITORY}/issues?${query}" --jq length)
+          if [[ "${count}" -gt 0 ]]; then
+            echo "Renovate is active — it raises mise.toml itself"
+            echo "active=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "No Renovate activity in 45 days — checking the toolchain here"
+            echo "active=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+  report:
+    name: Report outdated tools
+    needs: detect-renovate
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # check out the repository
+      issues: write # open, update or close the report issue
+    env:
+      MISE_ENV: devcontainer # report mise.devcontainer.toml too
+    steps:
+      - name: Checkout the repository
+        if: needs.detect-renovate.outputs.active == 'false'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: refs/heads/main
+
+      - name: Set up mise
+        if: needs.detect-renovate.outputs.active == 'false'
+        uses: jdx/mise-action@90f833d396d0cc3674b631d2d225e306476c303a # v5.2.10
+        with:
+          # renovate: datasource=github-releases depName=jdx/mise extractVersion=^v(?<version>.+)$
+          version: "2026.11.15"
+          cache: false
+          install: false
+
+      - name: Collect outdated tools
+        if: needs.detect-renovate.outputs.active == 'false'
+        id: collect
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          {
+            row='"| `\(.key)` | \(.value.requested // .value.current) | \(.value.latest) |"'
+            # The tools are not installed here, so mise lists every one; only a set bump is a newer release.
+            mise outdated --bump --json | jq -r "to_entries[] | select(.key != \"python\" and .value.bump != null) | ${row}"
+            # Python follows Home Assistant, so only a newer patch release of the pinned minor version counts.
+            python=$(sed -n 's/^python *= *"\([^"]*\)".*/\1/p' mise.toml)
+            if [[ -n "${python}" ]]; then
+              python_latest=$(mise latest "python@${python%.*}")
+              if python3 script/.lib/toolchain_notice.py --newer "${python}" "${python_latest}"; then
+                echo "| \`python\` | ${python} | ${python_latest} |"
+              fi
+            fi
+            pinned=$(python3 script/.lib/toolchain_notice.py --mise-pin)
+            latest=$(gh api repos/jdx/mise/releases/latest --jq '.tag_name | ltrimstr("v")')
+            if python3 script/.lib/toolchain_notice.py --newer "${pinned}" "${latest}"; then
+              echo "| \`mise\` (min_version, workflows, dev container) | ${pinned} | ${latest} |"
+            fi
+          } > rows.md
+          if [[ -s rows.md ]]; then
+            {
+              echo "These pins have newer releases. Renovate is not active on this repository, so they are raised"
+              echo "by hand: update \`mise.toml\` or \`mise.devcontainer.toml\`, and for \`mise\` itself also"
+              echo "the \`version:\` input of \`jdx/mise-action\` in the workflows."
+              echo "This issue tracks the versions listed below until those updates are dealt with."
+              echo "Python follows Home Assistant — raise it only within what \`script/ha-version-sync\` accepts."
+              echo ""
+              echo "| Tool | Pinned | Latest |"
+              echo "| ---- | ------ | ------ |"
+              cat rows.md
+              echo ""
+              echo "Installing the [Renovate GitHub App](https://github.com/apps/renovate) raises these automatically"
+              echo "(\`.github/renovate.json\`), and this check then stops reporting."
+            } > report.md
+            cat report.md >> "${GITHUB_STEP_SUMMARY}"
+            echo "outdated=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "Every pin in mise.toml and mise.devcontainer.toml is current." >> "${GITHUB_STEP_SUMMARY}"
+            echo "outdated=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Close the current batch and open any follow-up
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OUTDATED: ${{ steps.collect.outputs.outdated }}
+          RENOVATE: ${{ needs.detect-renovate.outputs.active }}
+          TITLE: "Toolchain updates available"
+        run: |
+          issue=$(gh api --paginate \
+            "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" |
+            jq -cs --arg title "$TITLE" \
+              '[.[][] | select(.pull_request == null and .title == $title)] | min_by(.number)')
+          number=$(jq -r '.number // empty' <<< "$issue")
+
+          if [[ -n "$number" ]]; then
+            if [[ "$RENOVATE" == "true" ]]; then
+              gh issue close "$number" --repo "$GITHUB_REPOSITORY" \
+                --comment "Renovate is active on this repository and raises these pins itself."
+              exit 0
+            fi
+
+            jq -r '.body' <<< "$issue" > issue-body.md
+            python3 script/.lib/toolchain_notice.py issue-body.md > pending.md
+            if [[ -s pending.md ]]; then
+              {
+                echo "The open notice tracks this batch until the listed versions are reached:"
+                cat pending.md
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+
+            gh issue close "$number" --repo "$GITHUB_REPOSITORY" \
+              --comment "The updates listed in this batch have been handled."
+          fi
+
+          if [[ "$OUTDATED" == "true" ]]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file report.md
+          fi
