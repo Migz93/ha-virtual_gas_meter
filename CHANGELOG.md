@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.0.1](https://github.com/Migz93/ha-virtual_gas_meter/compare/v5.0.0...v5.0.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **ci:** track toolchain updates in separate batches ([#39](https://github.com/Migz93/ha-virtual_gas_meter/issues/39)) ([223cd3d](https://github.com/Migz93/ha-virtual_gas_meter/commit/223cd3da06178e6047582a28851ab905459ae489))
+
 ## [5.0.0](https://github.com/Migz93/ha-virtual_gas_meter/compare/v4.0.1...v5.0.0) (2026-11-24)
 
 
