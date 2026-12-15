@@ -149,3 +149,29 @@ docs/blueprint/
 
 # Project-owned mise tools must survive future blueprint syncs.
 .config/mise/conf.d/project.toml
+
+# Integration-owned policies, lifecycle, and architecture checks.
+.claude/settings.project.json
+.devcontainer/post-create.sh
+.devcontainer/project-feature/
+.github/dependabot.yml
+.github/renovate.json
+.github/rulesets/main.json
+.github/workflows/haci-rules.yml
+.github/workflows/pr-title.yml
+AI_POLICY.md
+ha-blueprint.code-workspace
+script/.lib/architecture_check.py
+script/.lib/git_hooks.sh
+script/blueprint-workspace
+script/setup/sync-hacs
+script/tests/test_git_hooks.py
+script/build
+script/tests/test_build.py
+script/setup/reset
+script/setup/seed-http-config
+script/ha-version-sync
+script/tests/test_ha_version_sync.py
+.agents/hooks/remind-change-review.sh
+# Project dependency ownership and review policy.
+.agents/skills/blueprint-tooling/SKILL.md
