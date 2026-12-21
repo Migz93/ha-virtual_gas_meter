@@ -1,6 +1,19 @@
+minVersion = "2.0.0"
+
 # Translations, test fixtures and documentation name passwords without holding one.
+# Narrow historical allowances for synthetic tooling test fixtures.
 filter = '''
-finding["rule_id"] == "generic-password" && filter.matchesAny(attributes["path"], ["(^|/)translations/[^/]+\\.json$", "^tests/", "\\.md$"])
+finding["rule_id"] == "generic-password" && matchesAny(attributes["path"], ["(^|/)translations/[^/]+\\.json$", "^tests/", "\\.md$"])
+|| (finding["rule_id"] == "generic-credential-uri"
+    && attributes["git.sha"] in ["e982e8739ddc9f48dda524bcd4379eaab481c885", "24884205e9c6c805156e966c424810773cf4cb72"]
+    && attributes["path"] == "script/tests/test_ha_cli_token.py"
+    && containsAny(finding.line, ["sample-user:"])
+    && containsAny(finding.line, ["@192.0.2.1:8123/hidden?token="]))
+|| (finding["rule_id"] == "generic-api-key"
+    && attributes["git.sha"] == "7a101ade73d5d93e7a144afeaef4b4e58bf7f2c4"
+    && attributes["path"] == "script/tests/test_ha_envs.py"
+    && containsAny(finding.line, ['"key": "cpython-3.15.2-linux"'])
+    && containsAny(finding.line, ["cpython-3.15.2-linux/bin/python3"]))
 '''
 
 [extend]
