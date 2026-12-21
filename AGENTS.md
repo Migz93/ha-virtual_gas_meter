@@ -41,14 +41,13 @@ This is a Home Assistant custom integration that was generated from a blueprint 
 ./script/develop
 ```
 
-**Force restart (when HA is unresponsive or port conflicts):**
+**Restart when Home Assistant is unresponsive:**
 
 ```bash
-pkill -f "hass --config" || true && pkill -f "debugpy.*5678" || true && ./script/develop
+./script/develop
 ```
 
-- Kills any existing instance (hass + debugpy on port 5678) and starts fresh
-- Avoids state confusion and port conflicts
+This stops the instance owned by this checkout and starts it again. If another process holds a port, leave it running and use the port-selection behavior documented in the development instance skill.
 
 **When to restart:** After modifying Python files, `manifest.json`, `services.yaml`, translations, or config flow changes
 
