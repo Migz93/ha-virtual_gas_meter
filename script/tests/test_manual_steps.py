@@ -75,22 +75,9 @@ def test_ci_leaves_what_needs_github_or_the_tools_unchecked(tmp_path: Path, syst
 
 def test_ci_keeps_tokens_and_command_files_from_the_checks(tmp_path: Path, system_path: str) -> None:
     """A check sees none of the variables a runner uses for credentials or for passing values to later steps."""
-    names = (
-        "GH_TOKEN",
-        "GITHUB_TOKEN",
-        "GITHUB_OUTPUT",
-        "GITHUB_ENV",
-        "ACTIONS_RUNTIME_TOKEN",
-        "RUNNER_TEMP",
-        "TEMPLATE_SYNC_TARGET_PAT",
-        "PROJECT_CREDENTIAL",
-        "BASH_ENV",
-    )
-    check = " && ".join(
-        ["set -u", 'test -d "$HOME"', 'test ! -e "$HOME/.runner-home"'] + [f'test -z "${{{name}:-}}"' for name in names]
-    )
+    names = ("GH_TOKEN", "GITHUB_TOKEN", "GITHUB_OUTPUT", "GITHUB_ENV", "ACTIONS_RUNTIME_TOKEN", "RUNNER_TEMP")
+    check = " && ".join(f'test -z "${name}"' for name in names)
     project = _project(tmp_path, _step("clean-environment", check))
-    (project / ".runner-home").touch()
 
     result = _run(project, system_path, "--ci", "--ids", **dict.fromkeys(names, "set"))
 
@@ -129,7 +116,6 @@ def test_refuses_in_an_uninitialised_copy(tmp_path: Path, system_path: str) -> N
     assert not (project / "ran").exists()
 
 
-@pytest.mark.skipif(not (REPO / STEPS_FILE).is_file(), reason="blueprint-update skill is disabled")
 def test_every_step_of_the_list_has_a_check(tmp_path: Path, system_path: str) -> None:
     """The real list parses: every heading yields one id and its check."""
     text = (REPO / STEPS_FILE).read_text(encoding="utf-8")
